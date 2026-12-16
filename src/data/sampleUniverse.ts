@@ -1,11 +1,11 @@
 import type { Project } from "../types/universe";
 
-export const SAMPLE_UNIVERSE: Project = {
+const sampleUniverseBase: Omit<Project, "patches" | "activePatchId" | "comparePatchId"> = {
   id: "aether-chronicles",
   name: "Aether Chronicles",
-  patchVersion: "v2.4.0",
   workspaceMode: "gamedev",
   powerCeiling: 8500,
+  defaultPowerCeiling: 8500,
   factions: [
     {
       id: "dawn",
@@ -147,6 +147,44 @@ export const SAMPLE_UNIVERSE: Project = {
     id: "patch-v2.4.0",
     title: "The Riftfall update",
     version: "v2.4.0",
+    storyText: [
+      "PATCH v2.4.0 / AETHER CHRONICLES",
+      "The Riftfall update",
+      "A new force enters the fray.",
+      "In the shattered city of Auris, the Ember Collective prepares for a new era. Not every change is without consequence.",
+      "01 Character updates",
+      "Vael, the Riftwalker",
+      "Power rating increased from 8,200 to 10,030.",
+      "ATK increased to 3,400. Rift Strike cooldown reduced from 12s to 9s.",
+      "Seraphine pledges sole allegiance to the Veil Syndicate.",
+      "Orin Ashford pledges to the Ember Collective.",
+      "02 World & faction updates",
+      "Ember Collective gains 12% cumulative power.",
+      "Nyx pledges sole allegiance to the Dawn Order while remaining pledged to the Veil Syndicate.",
+      "The Iron Covenant renews its alliance with the Dawn Order.",
+      "03 Narrative beat",
+      "Without the Aether Relic, Vael steps through the sealed rift...",
+      "On the other side, a familiar voice calls his name.",
+    ].join("\n"),
+    notesText: [
+      "PATCH v2.4.0 / AETHER CHRONICLES",
+      "The Riftfall update",
+      "A new force enters the fray.",
+      "In the shattered city of Auris, the Ember Collective prepares for a new era. Not every change is without consequence.",
+      "01 Character updates",
+      "Vael, the Riftwalker",
+      "Power rating increased from 8,200 to 10,030.",
+      "ATK increased to 3,400. Rift Strike cooldown reduced from 12s to 9s.",
+      "Seraphine pledges sole allegiance to the Veil Syndicate.",
+      "Orin Ashford pledges to the Ember Collective.",
+      "02 World & faction updates",
+      "Ember Collective gains 12% cumulative power.",
+      "Nyx pledges sole allegiance to the Dawn Order while remaining pledged to the Veil Syndicate.",
+      "The Iron Covenant renews its alliance with the Dawn Order.",
+      "03 Narrative beat",
+      "Without the Aether Relic, Vael steps through the sealed rift...",
+      "On the other side, a familiar voice calls his name.",
+    ].join("\n"),
     text: [
       "PATCH v2.4.0 / AETHER CHRONICLES",
       "The Riftfall update",
@@ -197,20 +235,130 @@ export const SAMPLE_UNIVERSE: Project = {
   ],
 };
 
+const sampleNow = Date.now();
+const baselineStory = sampleUniverseBase.draft.storyText
+  .replace(
+    "Power rating increased from 8,200 to 10,030.",
+    "Power rating remains balanced at 8,200.",
+  )
+  .replace("Seraphine pledges sole allegiance to the Veil Syndicate.\n", "")
+  .replace("Orin Ashford pledges to the Ember Collective.\n", "")
+  .replace(
+    "Nyx pledges sole allegiance to the Dawn Order while remaining pledged to the Veil Syndicate.",
+    "Nyx reaffirms allegiance to the Veil Syndicate.",
+  );
+const baselineNotes = sampleUniverseBase.draft.notesText
+  .replace(
+    "Power rating increased from 8,200 to 10,030.",
+    "Power rating remains balanced at 8,200.",
+  )
+  .replace("Seraphine pledges sole allegiance to the Veil Syndicate.\n", "")
+  .replace("Orin Ashford pledges to the Ember Collective.\n", "")
+  .replace(
+    "Nyx pledges sole allegiance to the Dawn Order while remaining pledged to the Veil Syndicate.",
+    "Nyx reaffirms allegiance to the Veil Syndicate.",
+  );
+
+export const SAMPLE_UNIVERSE: Project = {
+  ...sampleUniverseBase,
+  activePatchId: "patch-v2-4-0",
+  comparePatchId: "patch-v2-3-2",
+  patches: {
+    "patch-v2-3-2": {
+      id: "patch-v2-3-2",
+      label: "Patch v2.3.2",
+      status: "published",
+      branchedFromId: null,
+      createdAt: sampleNow - 86400000 * 7,
+      updatedAt: sampleNow - 86400000 * 2,
+      notes: "Balanced baseline before the Riftfall update.",
+      draft: {
+        ...sampleUniverseBase.draft,
+        id: "patch-v2.3.2",
+        version: "v2.3.2",
+        storyText: baselineStory,
+        notesText: baselineNotes,
+        text: baselineStory,
+      },
+      snapshot: {
+        powerCeiling: sampleUniverseBase.powerCeiling,
+        factions: sampleUniverseBase.factions.map((faction) => ({ ...faction })),
+        characters: sampleUniverseBase.characters.map((character) =>
+          character.id === "vael"
+            ? {
+                ...character,
+                hp: 10219,
+                atk: 2780,
+                def: 1717,
+                spd: 859,
+                powerRating: 8200,
+              }
+            : { ...character },
+        ),
+        relationships: sampleUniverseBase.relationships.map((relationship) => ({
+          ...relationship,
+        })),
+      },
+    },
+    "patch-v2-4-0": {
+      id: "patch-v2-4-0",
+      label: "Patch v2.4.0",
+      status: "draft",
+      branchedFromId: "patch-v2-3-2",
+      createdAt: sampleNow - 86400000,
+      updatedAt: sampleNow,
+      notes: "The Riftfall update raises Vael's power and advances the story.",
+      draft: { ...sampleUniverseBase.draft },
+      snapshot: {
+        powerCeiling: sampleUniverseBase.powerCeiling,
+        factions: sampleUniverseBase.factions.map((faction) => ({ ...faction })),
+        characters: sampleUniverseBase.characters.map((character) => ({ ...character })),
+        relationships: sampleUniverseBase.relationships.map((relationship) => ({
+          ...relationship,
+        })),
+      },
+    },
+  },
+};
+
+const emptyDraft = {
+  id: "first-draft",
+  title: "Untitled draft",
+  version: "v1.0.0",
+  storyText: "",
+  notesText: "",
+  text: "",
+};
+
 export const EMPTY_UNIVERSE_TEMPLATE: Project = {
   id: "new-universe",
   name: "Untitled Universe",
-  patchVersion: "v1.0.0",
   workspaceMode: "gamedev",
   powerCeiling: 8500,
+  defaultPowerCeiling: 8500,
   factions: [],
   characters: [],
   relationships: [],
-  draft: {
-    id: "first-draft",
-    title: "Untitled draft",
-    version: "v1.0.0",
-    text: "",
+  activePatchId: "patch-v1-0-0",
+  comparePatchId: null,
+  patches: {
+    "patch-v1-0-0": {
+      id: "patch-v1-0-0",
+      label: "Patch v1.0.0",
+      status: "draft",
+      branchedFromId: null,
+      createdAt: sampleNow,
+      updatedAt: sampleNow,
+      notes: "",
+      draft: emptyDraft,
+      snapshot: {
+        powerCeiling: 8500,
+        factions: [],
+        characters: [],
+        relationships: [],
+      },
+    },
   },
+  draft: emptyDraft,
   activityLog: [],
 };

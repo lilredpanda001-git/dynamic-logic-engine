@@ -20,6 +20,8 @@ import type {
   Faction,
   FactionUpdates,
   NavigationTab,
+  PatchDraft,
+  PatchVersion,
   Project,
   Relationship,
   RelationshipStatus,
@@ -37,13 +39,21 @@ export interface CreateProjectInput {
 
 export interface ProjectSettingsInput {
   name: string;
-  patchVersion: string;
-  powerCeiling: number;
+  workspaceMode: WorkspaceMode;
+  powerCeiling?: number;
+}
+
+export interface CreatePatchInput {
+  label: string;
+  notes: string;
+  branchFromId: string | null;
 }
 
 interface UniverseContextValue {
   projects: Project[];
   activeProject: Project;
+  activePatch: PatchVersion;
+  isReadOnly: boolean;
   activeNavigation: NavigationTab;
   deepLink: DeepLink | null;
   cloudLoading: boolean;
@@ -52,6 +62,12 @@ interface UniverseContextValue {
   setDeepLink: (link: DeepLink | null) => void;
   clearSyncError: () => void;
   switchProject: (projectId: string) => void;
+  selectPatch: (patchId: string) => void;
+  setComparePatch: (patchId: string | null) => void;
+  createPatch: (input: CreatePatchInput) => void;
+  renamePatch: (patchId: string, label: string, notes: string) => void;
+  publishPatch: (patchId: string) => void;
+  deletePatch: (patchId: string) => void;
   setWorkspaceMode: (mode: WorkspaceMode) => void;
   addCharacter: (input: Pick<Character, "name" | "factionId" | "tier">) => Character;
   updateCharacter: (characterId: string, updates: CharacterUpdates) => void;
@@ -69,6 +85,7 @@ interface UniverseContextValue {
   updateRelationshipStatus: (relationshipId: string, status: RelationshipStatus) => void;
   updateNodePosition: (entityId: string, position: EntityPosition) => void;
   updateDraftText: (text: string) => void;
+  updatePatchNotes: (text: string) => void;
   createNewProject: (input: CreateProjectInput) => Project;
   loadSampleProject: () => void;
   updateProjectSettings: (settings: ProjectSettingsInput) => void;
@@ -88,26 +105,159 @@ function makeId(label: string): string {
   return `${slug || "entity"}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
+function normalizeDraft(value: Partial<PatchDraft> | undefined, version: string): PatchDraft {
+  const legacyText = typeof value?.text === "string" ? value.text : "";
+  const storyText = typeof value?.storyText === "string" ? value.storyText : legacyText;
+  const notesText = typeof value?.notesText === "string" ? value.notesText : legacyText;
+  return {
+    id: typeof value?.id === "string" ? value.id : makeId("draft"),
+    title: typeof value?.title === "string" ? value.title : "Untitled draft",
+    version: typeof value?.version === "string" ? value.version : version,
+    storyText,
+    notesText,
+    text: storyText,
+  };
+}
+
+function patchLabel(version: string, workspaceMode: WorkspaceMode = "gamedev"): string {
+  if (/^(patch|arc)\b/i.test(version)) return version;
+  return workspaceMode === "fiction" ? `Arc ${version}` : `Patch ${version}`;
+}
+
+function copySnapshot(snapshot: PatchVersion["snapshot"]): PatchVersion["snapshot"] {
+  return {
+    powerCeiling: snapshot.powerCeiling,
+    factions: snapshot.factions.map((faction) => ({
+      ...faction,
+      position: { ...faction.position },
+    })),
+    characters: snapshot.characters.map((character) => ({
+      ...character,
+      position: { ...character.position },
+    })),
+    relationships: snapshot.relationships.map((relationship) => ({ ...relationship })),
+  };
+}
+
 function projectFromDatabase(id: string, value: Project): Project {
   const project = value && typeof value === "object" ? value : SAMPLE_UNIVERSE;
   const factions = Array.isArray(project.factions) ? project.factions : [];
   const characters = Array.isArray(project.characters) ? project.characters : [];
+  const relationships = Array.isArray(project.relationships) ? project.relationships : [];
+  const legacyVersion = project.patchVersion || project.draft?.version || "v1.0.0";
+  const currentDraft = normalizeDraft(project.draft, legacyVersion);
+  const rawPatches =
+    project.patches && typeof project.patches === "object" ? project.patches : undefined;
+  const patches: Record<string, PatchVersion> = rawPatches
+    ? Object.fromEntries(
+        Object.entries(rawPatches).map(([patchId, rawPatch]) => {
+          const patch = (rawPatch && typeof rawPatch === "object" ? rawPatch : {}) as PatchVersion;
+          const snapshot = patch.snapshot ?? {
+            powerCeiling: project.powerCeiling || 8500,
+            factions,
+            characters,
+            relationships,
+          };
+          const snapshotFactions = (
+            Array.isArray(snapshot.factions) ? snapshot.factions : factions
+          ).map((faction) => ({
+            ...faction,
+            archetype: faction.archetype || faction.description || "Other",
+          }));
+          const snapshotCharacters = (
+            Array.isArray(snapshot.characters) ? snapshot.characters : characters
+          ).map((character) => ({
+            ...character,
+            factionId:
+              typeof character.factionId === "string" && character.factionId
+                ? character.factionId
+                : null,
+          }));
+          const snapshotRelationships = Array.isArray(snapshot.relationships)
+            ? snapshot.relationships
+            : relationships;
+          return [
+            patchId,
+            {
+              ...patch,
+              id: patchId,
+              label: patch.label || patchLabel(legacyVersion, project.workspaceMode),
+              status: patch.status === "published" ? "published" : "draft",
+              branchedFromId:
+                typeof patch.branchedFromId === "string" ? patch.branchedFromId : null,
+              createdAt: patch.createdAt || project.updatedAt || Date.now(),
+              updatedAt: patch.updatedAt || project.updatedAt || Date.now(),
+              notes: patch.notes ?? "",
+              draft: normalizeDraft(patch.draft ?? currentDraft, legacyVersion),
+              snapshot: {
+                powerCeiling: snapshot.powerCeiling || project.powerCeiling || 8500,
+                factions: snapshotFactions,
+                characters: snapshotCharacters,
+                relationships: snapshotRelationships,
+              },
+            },
+          ];
+        }),
+      )
+    : {};
+
+  if (!Object.keys(patches).length) {
+    const initialPatchId = legacyVersion.replace(/[^a-zA-Z0-9_-]/g, "-") || "patch-v1-0-0";
+    patches[initialPatchId] = {
+      id: initialPatchId,
+      label: patchLabel(legacyVersion, project.workspaceMode),
+      status: "draft",
+      branchedFromId: null,
+      createdAt: project.updatedAt || Date.now(),
+      updatedAt: project.updatedAt || Date.now(),
+      notes: "",
+      draft: currentDraft,
+      snapshot: {
+        powerCeiling: project.powerCeiling || 8500,
+        factions,
+        characters,
+        relationships,
+      },
+    };
+  }
+  const requestedActivePatchId = project.activePatchId;
+  const activePatchId =
+    typeof requestedActivePatchId === "string" && patches[requestedActivePatchId]
+      ? requestedActivePatchId
+      : (
+          Object.values(patches).find((patch) => patch.status === "draft") ??
+          Object.values(patches)[0]
+        ).id;
+  const activePatch = patches[activePatchId];
+  const comparePatchId =
+    typeof project.comparePatchId === "string" && patches[project.comparePatchId]
+      ? project.comparePatchId
+      : activePatch.branchedFromId && patches[activePatch.branchedFromId]
+        ? activePatch.branchedFromId
+        : null;
+  const projectData = { ...project };
+  delete projectData.patchVersion;
+
   return {
-    ...project,
+    ...projectData,
     id: typeof project.id === "string" && project.id ? project.id : id,
-    patchVersion: project.patchVersion || project.draft?.version || "v1.0.0",
-    factions: factions.map((faction) => ({
+    activePatchId,
+    comparePatchId,
+    patches,
+    powerCeiling: activePatch.snapshot.powerCeiling,
+    defaultPowerCeiling: project.defaultPowerCeiling || project.powerCeiling || 8500,
+    factions: activePatch.snapshot.factions.map((faction) => ({
       ...faction,
       archetype: faction.archetype || faction.description || "Other",
     })),
-    characters: characters.map((character) => ({
+    characters: activePatch.snapshot.characters.map((character) => ({
       ...character,
       factionId:
         typeof character.factionId === "string" && character.factionId ? character.factionId : null,
     })),
-    relationships: Array.isArray(project.relationships) ? project.relationships : [],
+    relationships: activePatch.snapshot.relationships,
     activityLog: Array.isArray(project.activityLog) ? project.activityLog : [],
-    draft: project.draft ?? { ...EMPTY_UNIVERSE_TEMPLATE.draft },
+    draft: activePatch.draft,
   };
 }
 
@@ -137,7 +287,7 @@ function appendActivity(project: Project, title: string, detail: string): Projec
     actor: "You",
     time: "Just now",
   };
-  return { ...project, activityLog: [item, ...project.activityLog].slice(0, 12) };
+  return { ...project, activityLog: [item, ...project.activityLog] };
 }
 
 function reportDatabaseError(
@@ -203,6 +353,24 @@ export function UniverseProvider({
         const loadedProjects = Object.entries(values).map(([id, value]) =>
           projectFromDatabase(id, value),
         );
+        Object.entries(values).forEach(([id, value]) => {
+          const hasPatches = !!value?.patches && Object.keys(value.patches).length > 0;
+          const hasValidActivePatch =
+            hasPatches && !!value.activePatchId && !!value.patches[value.activePatchId];
+          if (
+            !hasValidActivePatch ||
+            typeof value.comparePatchId === "undefined" ||
+            typeof value.defaultPowerCeiling === "undefined"
+          ) {
+            const migratedProject = loadedProjects.find((project) => project.id === id);
+            if (migratedProject) {
+              set(ref(database, `${projectsPath}/${id}`), sanitizeProject(migratedProject)).catch(
+                (error: Error) =>
+                  reportDatabaseError(error, setSyncError, "migrate a project to patch versions"),
+              );
+            }
+          }
+        });
         setProjects(
           loadedProjects.map((project) => pendingProjects.current.get(project.id) ?? project),
         );
@@ -275,23 +443,54 @@ export function UniverseProvider({
 
   const activeProject =
     projects.find((project) => project.id === activeProjectId) ?? projects[0] ?? SAMPLE_UNIVERSE;
+  const activePatch = activeProject.patches[activeProject.activePatchId];
+  const isReadOnly = activePatch.status === "published";
 
   const queueProjectWrite = useCallback((project: Project) => {
     pendingProjects.current.set(project.id, project);
     setPendingWriteIds((ids) => (ids.includes(project.id) ? [...ids] : [...ids, project.id]));
   }, []);
 
+  const storeProjectState = useCallback(
+    (project: Project) => {
+      queueProjectWrite(project);
+      setProjects((current) => current.map((item) => (item.id === project.id ? project : item)));
+    },
+    [queueProjectWrite],
+  );
+
   const updateActiveProject = useCallback(
     (updateProject: (project: Project) => Project) => {
+      if (isReadOnly) {
+        throw new Error("Published patch versions are read-only. Branch a new draft to edit.");
+      }
       const projectId = activeProject.id;
       const currentProject = pendingProjects.current.get(projectId) ?? activeProject;
-      const updatedProject = updateProject(currentProject);
-      queueProjectWrite(updatedProject);
-      setProjects((current) =>
-        current.map((project) => (project.id === projectId ? updatedProject : project)),
-      );
+      const updated = updateProject(currentProject);
+      const currentPatch = updated.patches[updated.activePatchId];
+      const updatedProject =
+        currentPatch?.status === "draft"
+          ? {
+              ...updated,
+              patches: {
+                ...updated.patches,
+                [currentPatch.id]: {
+                  ...currentPatch,
+                  updatedAt: Date.now(),
+                  draft: { ...updated.draft },
+                  snapshot: {
+                    powerCeiling: updated.powerCeiling,
+                    factions: updated.factions,
+                    characters: updated.characters,
+                    relationships: updated.relationships,
+                  },
+                },
+              },
+            }
+          : updated;
+      storeProjectState(updatedProject);
     },
-    [activeProject, queueProjectWrite],
+    [activeProject, isReadOnly, storeProjectState],
   );
 
   const addActivity = useCallback(
@@ -657,7 +856,17 @@ export function UniverseProvider({
     (text: string) => {
       updateActiveProject((project) => ({
         ...project,
-        draft: { ...project.draft, text },
+        draft: { ...project.draft, storyText: text, text },
+      }));
+    },
+    [updateActiveProject],
+  );
+
+  const updatePatchNotes = useCallback(
+    (text: string) => {
+      updateActiveProject((project) => ({
+        ...project,
+        draft: { ...project.draft, notesText: text },
       }));
     },
     [updateActiveProject],
@@ -677,25 +886,183 @@ export function UniverseProvider({
     [activeProjectPath, database, projects],
   );
 
+  const selectPatch = useCallback(
+    (patchId: string) => {
+      const patch = activeProject.patches[patchId];
+      if (!patch) throw new Error(`Unknown patch version: ${patchId}`);
+      const snapshot = copySnapshot(patch.snapshot);
+      const comparePatchId =
+        activeProject.comparePatchId === patchId
+          ? patch.branchedFromId
+          : (activeProject.comparePatchId ?? patch.branchedFromId);
+      storeProjectState({
+        ...activeProject,
+        activePatchId: patchId,
+        comparePatchId,
+        powerCeiling: snapshot.powerCeiling,
+        factions: snapshot.factions,
+        characters: snapshot.characters,
+        relationships: snapshot.relationships,
+        draft: { ...patch.draft },
+      });
+      setDeepLink(null);
+    },
+    [activeProject, storeProjectState],
+  );
+
+  const setComparePatch = useCallback(
+    (patchId: string | null) => {
+      if (patchId !== null && !activeProject.patches[patchId]) {
+        throw new Error(`Unknown patch version: ${patchId}`);
+      }
+      storeProjectState({ ...activeProject, comparePatchId: patchId });
+    },
+    [activeProject, storeProjectState],
+  );
+
+  const createPatch = useCallback(
+    ({ label, notes, branchFromId }: CreatePatchInput) => {
+      const cleanLabel = label.trim();
+      if (!cleanLabel) throw new Error("Patch or story arc label cannot be empty.");
+      const project = pendingProjects.current.get(activeProject.id) ?? activeProject;
+      const sourceId = branchFromId ?? project.activePatchId;
+      const source = project.patches[sourceId];
+      if (!source) throw new Error("Select an existing patch version to branch from.");
+      const id = makeId(cleanLabel);
+      const now = Date.now();
+      const snapshot = copySnapshot(source.snapshot);
+      const draft = { ...source.draft, id: makeId("draft"), version: cleanLabel };
+      const patch: PatchVersion = {
+        id,
+        label: cleanLabel,
+        status: "draft",
+        branchedFromId: source.id,
+        createdAt: now,
+        updatedAt: now,
+        notes: notes.trim(),
+        draft,
+        snapshot,
+      };
+      storeProjectState(
+        appendActivity(
+          {
+            ...project,
+            activePatchId: id,
+            comparePatchId: source.id,
+            powerCeiling: snapshot.powerCeiling,
+            factions: snapshot.factions,
+            characters: snapshot.characters,
+            relationships: snapshot.relationships,
+            draft,
+            patches: { ...project.patches, [id]: patch },
+          },
+          `${patch.label} created`,
+          `Branched from ${source.label}`,
+        ),
+      );
+      setDeepLink(null);
+    },
+    [activeProject, storeProjectState],
+  );
+
+  const renamePatch = useCallback(
+    (patchId: string, label: string, notes: string) => {
+      const cleanLabel = label.trim();
+      if (!cleanLabel) throw new Error("Patch or story arc label cannot be empty.");
+      const patch = activeProject.patches[patchId];
+      if (!patch) throw new Error(`Unknown patch version: ${patchId}`);
+      if (patch.status !== "draft") throw new Error("Published patch versions cannot be renamed.");
+      const renamedPatch = {
+        ...patch,
+        label: cleanLabel,
+        notes: notes.trim(),
+        updatedAt: Date.now(),
+        draft: { ...patch.draft, version: cleanLabel },
+      };
+      storeProjectState({
+        ...activeProject,
+        patches: { ...activeProject.patches, [patchId]: renamedPatch },
+      });
+    },
+    [activeProject, storeProjectState],
+  );
+
+  const publishPatch = useCallback(
+    (patchId: string) => {
+      const patch = activeProject.patches[patchId];
+      if (!patch) throw new Error(`Unknown patch version: ${patchId}`);
+      if (patch.status === "published") return;
+      storeProjectState({
+        ...activeProject,
+        patches: {
+          ...activeProject.patches,
+          [patchId]: { ...patch, status: "published", updatedAt: Date.now() },
+        },
+      });
+    },
+    [activeProject, storeProjectState],
+  );
+
+  const deletePatch = useCallback(
+    (patchId: string) => {
+      const patchIds = Object.keys(activeProject.patches);
+      if (patchIds.length <= 1) throw new Error("At least one patch version must remain.");
+      if (!activeProject.patches[patchId]) throw new Error(`Unknown patch version: ${patchId}`);
+      const patches = { ...activeProject.patches };
+      delete patches[patchId];
+      Object.entries(patches).forEach(([id, patch]) => {
+        if (patch.branchedFromId === patchId) {
+          patches[id] = { ...patch, branchedFromId: null };
+        }
+      });
+      const currentPatch = patches[activeProject.activePatchId];
+      const nextPatch =
+        currentPatch ??
+        Object.values(patches).find((item) => item.status === "draft") ??
+        Object.values(patches)[0];
+      const snapshot = copySnapshot(nextPatch.snapshot);
+      storeProjectState({
+        ...activeProject,
+        activePatchId: nextPatch.id,
+        comparePatchId:
+          activeProject.comparePatchId === patchId ? null : activeProject.comparePatchId,
+        powerCeiling: snapshot.powerCeiling,
+        factions: snapshot.factions,
+        characters: snapshot.characters,
+        relationships: snapshot.relationships,
+        draft: { ...nextPatch.draft },
+        patches,
+      });
+    },
+    [activeProject, storeProjectState],
+  );
+
   const createNewProject = useCallback(
     (input: CreateProjectInput) => {
       const id = makeId(input.name);
       const base = input.startWithSample ? SAMPLE_UNIVERSE : EMPTY_UNIVERSE_TEMPLATE;
+      const patchId = makeId(input.patchVersion);
+      const label = patchLabel(input.patchVersion.trim(), input.workspaceMode);
       const draft = input.startWithSample
-        ? { ...base.draft, id: makeId("draft"), version: input.patchVersion }
+        ? {
+            ...base.draft,
+            id: makeId("draft"),
+            version: input.patchVersion,
+          }
         : {
             ...base.draft,
             id: makeId("draft"),
             title: input.workspaceMode === "gamedev" ? "New patch" : "New story arc",
             version: input.patchVersion,
           };
-      const project: Project = {
+      const now = Date.now();
+      const projectBase: Project = {
         ...base,
         id,
         name: input.name.trim(),
-        patchVersion: input.patchVersion.trim(),
         workspaceMode: input.workspaceMode,
         powerCeiling: input.powerCeiling,
+        defaultPowerCeiling: input.powerCeiling,
         factions: input.startWithSample ? base.factions.map((faction) => ({ ...faction })) : [],
         characters: input.startWithSample
           ? base.characters.map((character) => ({ ...character }))
@@ -704,8 +1071,32 @@ export function UniverseProvider({
           ? base.relationships.map((relationship) => ({ ...relationship }))
           : [],
         draft,
+        activePatchId: patchId,
+        comparePatchId: null,
+        patches: {},
         activityLog: input.startWithSample ? base.activityLog.map((item) => ({ ...item })) : [],
-        updatedAt: Date.now(),
+        updatedAt: now,
+      };
+      const project: Project = {
+        ...projectBase,
+        patches: {
+          [patchId]: {
+            id: patchId,
+            label,
+            status: "draft",
+            branchedFromId: null,
+            createdAt: now,
+            updatedAt: now,
+            notes: "",
+            draft,
+            snapshot: {
+              powerCeiling: input.powerCeiling,
+              factions: projectBase.factions,
+              characters: projectBase.characters,
+              relationships: projectBase.relationships,
+            },
+          },
+        },
       };
       pendingProjects.current.set(project.id, project);
       setProjects((current) => [...current, project]);
@@ -743,21 +1134,29 @@ export function UniverseProvider({
   const updateProjectSettings = useCallback(
     (settings: ProjectSettingsInput) => {
       const name = settings.name.trim();
-      const patchVersion = settings.patchVersion.trim();
+      const powerCeiling = settings.powerCeiling;
       if (!name) throw new Error("Project name cannot be empty.");
-      if (!patchVersion) throw new Error("Patch or story arc label cannot be empty.");
-      if (!Number.isFinite(settings.powerCeiling) || settings.powerCeiling <= 0) {
+      if (powerCeiling !== undefined && (!Number.isFinite(powerCeiling) || powerCeiling <= 0)) {
         throw new Error("Power ceiling must be a positive number.");
       }
-      updateActiveProject((project) => ({
-        ...project,
-        name,
-        patchVersion,
-        powerCeiling: settings.powerCeiling,
-        draft: { ...project.draft, version: patchVersion },
-      }));
+      if (powerCeiling !== undefined && !isReadOnly) {
+        updateActiveProject((project) => ({
+          ...project,
+          name,
+          workspaceMode: settings.workspaceMode,
+          powerCeiling,
+          defaultPowerCeiling: powerCeiling,
+        }));
+      } else {
+        storeProjectState({
+          ...activeProject,
+          name,
+          workspaceMode: settings.workspaceMode,
+          ...(powerCeiling !== undefined ? { defaultPowerCeiling: powerCeiling } : {}),
+        });
+      }
     },
-    [updateActiveProject],
+    [activeProject, isReadOnly, storeProjectState, updateActiveProject],
   );
 
   const deleteProject = useCallback(
@@ -788,7 +1187,7 @@ export function UniverseProvider({
   const evaluateDraft = useCallback(
     () =>
       runDynamicLogicCheck(
-        activeProject.draft.text,
+        activeProject.draft.storyText,
         activeProject.characters,
         activeProject.factions,
         activeProject.relationships,
@@ -801,6 +1200,8 @@ export function UniverseProvider({
     () => ({
       projects,
       activeProject,
+      activePatch,
+      isReadOnly,
       activeNavigation,
       deepLink,
       cloudLoading,
@@ -809,8 +1210,17 @@ export function UniverseProvider({
       setDeepLink,
       clearSyncError,
       switchProject,
+      selectPatch,
+      setComparePatch,
+      createPatch,
+      renamePatch,
+      publishPatch,
+      deletePatch,
       setWorkspaceMode: (mode) =>
-        updateActiveProject((project) => ({ ...project, workspaceMode: mode })),
+        updateProjectSettings({
+          name: activeProject.name,
+          workspaceMode: mode,
+        }),
       addCharacter,
       updateCharacter,
       deleteCharacter,
@@ -824,6 +1234,7 @@ export function UniverseProvider({
       updateRelationshipStatus,
       updateNodePosition,
       updateDraftText,
+      updatePatchNotes,
       createNewProject,
       loadSampleProject,
       updateProjectSettings,
@@ -834,13 +1245,21 @@ export function UniverseProvider({
     [
       projects,
       activeProject,
+      activePatch,
+      isReadOnly,
       activeNavigation,
       deepLink,
       cloudLoading,
       syncError,
       clearSyncError,
       switchProject,
-      updateActiveProject,
+      selectPatch,
+      setComparePatch,
+      createPatch,
+      renamePatch,
+      publishPatch,
+      deletePatch,
+      updateProjectSettings,
       addCharacter,
       updateCharacter,
       deleteCharacter,
@@ -854,6 +1273,7 @@ export function UniverseProvider({
       updateRelationshipStatus,
       updateNodePosition,
       updateDraftText,
+      updatePatchNotes,
       createNewProject,
       loadSampleProject,
       updateProjectSettings,

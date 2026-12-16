@@ -42,15 +42,38 @@ export default function PowerMatrix({
   onEditCharacter: (characterId: string) => void;
   onDeleteCharacter: (characterId: string) => void;
 }) {
-  const { activeProject, updateCharacterStats, addActivity, deepLink } = useUniverse();
+  const { activeProject, isReadOnly, updateCharacterStats, addActivity, deepLink } = useUniverse();
   const characters = activeProject.characters;
   const selectedId = deepLink?.entityType === "character" ? deepLink.entityId : null;
   const [search, setSearch] = useState("");
   const [factionId, setFactionId] = useState("all");
   const [tier, setTier] = useState("all");
   const [ascending, setAscending] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [powerCreepOnly, setPowerCreepOnly] = useState(false);
+  const [unaffiliatedOnly, setUnaffiliatedOnly] = useState(false);
   const selected = characters.find((character) => character.id === selectedId) ?? null;
   const [draft, setDraft] = useState<Character | null>(selected);
+  const ceiling = activeProject.powerCeiling;
+
+  useEffect(() => {
+    if (
+      deepLink?.entityType === "faction" &&
+      deepLink.entityId &&
+      activeProject.factions.some((faction) => faction.id === deepLink.entityId)
+    ) {
+      setFactionId(deepLink.entityId);
+    }
+  }, [deepLink?.entityId, deepLink?.entityType]);
+  useEffect(() => {
+    if (
+      deepLink?.entityType !== "faction" &&
+      factionId !== "all" &&
+      !activeProject.factions.some((faction) => faction.id === factionId)
+    ) {
+      setFactionId("all");
+    }
+  }, [activeProject.factions, deepLink?.entityType, factionId]);
 
   useEffect(() => {
     setDraft(selected ? { ...selected } : null);
@@ -72,12 +95,14 @@ export default function PowerMatrix({
           (character) =>
             character.name.toLowerCase().includes(search.toLowerCase()) &&
             (factionId === "all" || character.factionId === factionId) &&
-            (tier === "all" || character.tier === tier),
+            (tier === "all" || character.tier === tier) &&
+            (!powerCreepOnly || character.powerRating > ceiling) &&
+            (!unaffiliatedOnly || character.factionId === null),
         )
         .sort((a, b) =>
           ascending ? a.powerRating - b.powerRating : b.powerRating - a.powerRating,
         ),
-    [characters, search, factionId, tier, ascending],
+    [characters, search, factionId, tier, ascending, powerCreepOnly, unaffiliatedOnly, ceiling],
   );
   const updateStat = (key: "hp" | "atk" | "def" | "spd", value: number) => {
     setDraft((current) => {
@@ -101,15 +126,13 @@ export default function PowerMatrix({
     const stats = { hp: 11000, atk: 2700, def: 1700, spd: 800 };
     setDraft({ ...draft, ...stats, powerRating: calculatePowerRating(stats) });
   };
-  const ceiling = activeProject.powerCeiling;
-
   return (
     <>
       <ScreenHeader
         title="Power matrix"
         subtitle="Compare your roster. Tune the outliers before they break your world."
         action={
-          <button className="primary" onClick={onAddCharacter}>
+          <button className="primary" onClick={onAddCharacter} disabled={isReadOnly}>
             ＋ Add character
           </button>
         }
@@ -142,7 +165,49 @@ export default function PowerMatrix({
               <option>D</option>
               <option>E</option>
             </select>
-            <button className="control">☷ Filters</button>
+            <div className="matrix-filter-anchor">
+              <button
+                className={`control ${filtersOpen ? "active" : ""}`}
+                onClick={() => setFiltersOpen((open) => !open)}
+                aria-expanded={filtersOpen}
+                aria-controls="matrix-filter-menu"
+              >
+                ☷ Filters
+              </button>
+              {filtersOpen && (
+                <div className="matrix-filter-menu" id="matrix-filter-menu">
+                  <strong>Additional filters</strong>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={powerCreepOnly}
+                      onChange={(event) => setPowerCreepOnly(event.target.checked)}
+                    />
+                    Power Creep Only (&gt; Ceiling)
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={unaffiliatedOnly}
+                      onChange={(event) => setUnaffiliatedOnly(event.target.checked)}
+                    />
+                    Unaffiliated Characters
+                  </label>
+                  <button
+                    className="reset-button"
+                    onClick={() => {
+                      setSearch("");
+                      setFactionId("all");
+                      setTier("all");
+                      setPowerCreepOnly(false);
+                      setUnaffiliatedOnly(false);
+                    }}
+                  >
+                    Reset All Filters
+                  </button>
+                </div>
+              )}
+            </div>
             <span className="table-total">{characters.length} total</span>
           </div>
           <div className="card roster-table">
@@ -209,6 +274,7 @@ export default function PowerMatrix({
                       className="table-action"
                       aria-label={`Edit ${character.name}`}
                       title="Edit character"
+                      disabled={isReadOnly}
                       onClick={(event) => {
                         event.stopPropagation();
                         onEditCharacter(character.id);
@@ -220,6 +286,7 @@ export default function PowerMatrix({
                       className="table-action delete"
                       aria-label={`Delete ${character.name}`}
                       title="Delete character"
+                      disabled={isReadOnly}
                       onClick={(event) => {
                         event.stopPropagation();
                         onDeleteCharacter(character.id);
@@ -270,7 +337,11 @@ export default function PowerMatrix({
             <div className="drawer-character">
               <div className="row between">
                 <strong>{draft.name}</strong>
-                <button className="entity-action" onClick={() => onEditCharacter(draft.id)}>
+                <button
+                  className="entity-action"
+                  onClick={() => onEditCharacter(draft.id)}
+                  disabled={isReadOnly}
+                >
                   <ActionIcon name="edit" /> Edit character
                 </button>
               </div>
@@ -301,6 +372,7 @@ export default function PowerMatrix({
                     step="50"
                     value={draft[key]}
                     onChange={(event) => updateStat(key, Number(event.target.value))}
+                    disabled={isReadOnly}
                   />
                   <small>
                     <span>0</span>
@@ -326,21 +398,26 @@ export default function PowerMatrix({
               </p>
             </div>
             {draft.id === "vael" && (
-              <button className="secondary preset" onClick={balancedPreset}>
+              <button className="secondary preset" onClick={balancedPreset} disabled={isReadOnly}>
                 Apply balanced preset ·{" "}
                 {fmt(calculatePowerRating({ hp: 11000, atk: 2700, def: 1700, spd: 800 }))}
               </button>
             )}
-            <button className="primary save-scenario" onClick={save}>
+            <button className="primary save-scenario" onClick={save} disabled={isReadOnly}>
               Save scenario
             </button>
             <button
               className="reset-button"
               onClick={() => setDraft(selected ? { ...selected } : null)}
+              disabled={isReadOnly}
             >
               Reset to live stats
             </button>
-            <button className="delete-character-button" onClick={() => onDeleteCharacter(draft.id)}>
+            <button
+              className="delete-character-button"
+              onClick={() => onDeleteCharacter(draft.id)}
+              disabled={isReadOnly}
+            >
               <ActionIcon name="delete" /> Delete character
             </button>
           </aside>

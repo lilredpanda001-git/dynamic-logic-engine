@@ -1,7 +1,10 @@
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import { icons } from "../../data/icons";
-import type { NavigationTab } from "../../types/universe";
+import type { LogicIssue, NavigationTab } from "../../types/universe";
 import { useUniverse } from "../../context/UniverseContext";
 import { AppIcon } from "../common/UI";
+import UniverseHealthModal from "../modals/UniverseHealthModal";
 
 const navigation: Array<[NavigationTab, string, string]> = [
   ["dashboard", "Dashboard", icons.dashboard],
@@ -14,16 +17,21 @@ export default function Sidebar({
   collapsed,
   setCollapsed,
   issueCount,
+  issues,
+  onNavigate,
   onReplayTour,
   onOpenSettings,
 }: {
   collapsed: boolean;
   setCollapsed: (collapsed: boolean) => void;
   issueCount: number;
+  issues: LogicIssue[];
+  onNavigate: (tab: NavigationTab, entityId?: string, entityType?: "character" | "faction") => void;
   onReplayTour: () => void;
   onOpenSettings: () => void;
 }) {
   const { activeNavigation, setActiveNavigation, activeProject, setWorkspaceMode } = useUniverse();
+  const [healthOpen, setHealthOpen] = useState(false);
 
   return (
     <aside className="sidebar">
@@ -96,7 +104,7 @@ export default function Sidebar({
                 ? `${issueCount} consistency ${issueCount === 1 ? "issue needs" : "issues need"} attention.`
                 : "Your next great story starts with consistent rules."}
             </p>
-            <button onClick={() => setActiveNavigation("logic")}>View universe health ↗</button>
+            <button onClick={() => setHealthOpen(true)}>View universe health ↗</button>
           </div>
         )}
         <button className="subnav" onClick={onOpenSettings}>
@@ -108,6 +116,15 @@ export default function Sidebar({
           {!collapsed && "Help & documentation"}
         </button>
       </div>
+      {healthOpen &&
+        createPortal(
+          <UniverseHealthModal
+            issues={issues}
+            onNavigate={onNavigate}
+            onClose={() => setHealthOpen(false)}
+          />,
+          document.body,
+        )}
     </aside>
   );
 }

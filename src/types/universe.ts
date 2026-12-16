@@ -60,7 +60,26 @@ export interface PatchDraft {
   id: string;
   title: string;
   version: string;
-  text: string;
+  storyText: string;
+  notesText: string;
+  text?: string;
+}
+
+export interface PatchVersion {
+  id: string;
+  label: string;
+  status: "draft" | "published";
+  branchedFromId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  notes: string;
+  draft: PatchDraft;
+  snapshot: {
+    powerCeiling: number;
+    factions: Faction[];
+    characters: Character[];
+    relationships: Relationship[];
+  };
 }
 
 export interface LogicIssue {
@@ -84,13 +103,17 @@ export interface ActivityLogItem {
 export interface Project {
   id: string;
   name: string;
-  patchVersion: string;
+  patchVersion?: string;
   workspaceMode: WorkspaceMode;
   powerCeiling: number;
+  defaultPowerCeiling: number;
   characters: Character[];
   factions: Faction[];
   relationships: Relationship[];
   draft: PatchDraft;
+  patches: Record<string, PatchVersion>;
+  activePatchId: string;
+  comparePatchId: string | null;
   activityLog: ActivityLogItem[];
   updatedAt?: number;
 }
@@ -99,6 +122,7 @@ export interface UserProfile {
   displayName: string;
   role: CreatorRole;
   avatarColor: string;
+  photoDataUrl: string | null;
   email: string;
 }
 

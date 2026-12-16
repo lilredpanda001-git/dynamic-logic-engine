@@ -4,6 +4,43 @@ export function AppIcon({ src, className = "" }: { src: string; className?: stri
   return <img alt="" className={`app-icon ${className}`} src={src} />;
 }
 
+export function Avatar({
+  displayName,
+  photoDataUrl,
+  color,
+  className = "",
+}: {
+  displayName: string;
+  photoDataUrl?: string | null;
+  color?: string;
+  className?: string;
+}) {
+  const initials =
+    displayName
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? "")
+      .join("") || "C";
+
+  return photoDataUrl ? (
+    <img
+      className={`avatar ${className}`}
+      src={photoDataUrl}
+      alt=""
+      style={{ outlineColor: color }}
+    />
+  ) : (
+    <span
+      className={`avatar avatar-fallback ${className}`}
+      style={{ backgroundColor: color ?? "#6366F1", outlineColor: color }}
+      aria-hidden="true"
+    >
+      {initials}
+    </span>
+  );
+}
+
 export function ActionIcon({ name }: { name: "edit" | "delete" }) {
   return name === "edit" ? (
     <svg aria-hidden="true" viewBox="0 0 16 16" fill="none">

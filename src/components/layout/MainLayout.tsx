@@ -30,7 +30,11 @@ export default function MainLayout() {
     activeNavigation,
     setActiveNavigation,
     activeProject,
+    activePatch,
+    isReadOnly,
     setDeepLink,
+    createPatch,
+    selectPatch,
     deleteCharacter,
     deleteFaction,
     evaluateDraft,
@@ -75,6 +79,15 @@ export default function MainLayout() {
     const timeout = window.setTimeout(() => setScanning(false), 900);
     return () => window.clearTimeout(timeout);
   }, [scanning]);
+
+  useEffect(() => {
+    if (!isReadOnly) return;
+    setAddCharacterOpen(false);
+    setAddRelationshipOpen(false);
+    setAddFactionOpen(false);
+    setEditTarget(null);
+    setPendingDeletion(null);
+  }, [activeProject.activePatchId, isReadOnly]);
 
   const navigate = (
     tab: "dashboard" | "graph" | "matrix" | "logic",
@@ -159,6 +172,8 @@ export default function MainLayout() {
         collapsed={sidebarCollapsed}
         setCollapsed={setSidebarCollapsed}
         issueCount={issues.length}
+        issues={issues}
+        onNavigate={navigate}
         onReplayTour={() => setTourStep(0)}
         onOpenSettings={() => setWorkspaceSettingsOpen(true)}
       />
@@ -167,6 +182,8 @@ export default function MainLayout() {
         onAddCharacter={() => setAddCharacterOpen(true)}
         onCreateProject={() => setCreateProjectOpen(true)}
         onOpenWorkspaceSettings={() => setWorkspaceSettingsOpen(true)}
+        issues={issues}
+        onNavigate={navigate}
       />
       <main className="main">
         {(syncError || profileError) && (
@@ -180,6 +197,39 @@ export default function MainLayout() {
           </div>
         )}
         <div className="screen-fade" key={`${activeProject.id}-${activeNavigation}`}>
+          {isReadOnly && (
+            <div className="readonly-banner" role="status">
+              <span>
+                Viewing archived snapshot: <strong>{activePatch.label}</strong> (Read-only).
+              </span>
+              <div className="row">
+                <button
+                  onClick={() =>
+                    createPatch({
+                      label: `${activePatch.label} · Draft`,
+                      notes: "",
+                      branchFromId: activePatch.id,
+                    })
+                  }
+                >
+                  Branch New Draft From This
+                </button>
+                <button
+                  onClick={() => {
+                    const latestDraft = Object.values(activeProject.patches)
+                      .filter((patch) => patch.status === "draft")
+                      .sort((left, right) => right.updatedAt - left.updatedAt)[0];
+                    if (latestDraft) selectPatch(latestDraft.id);
+                  }}
+                  disabled={
+                    !Object.values(activeProject.patches).some((patch) => patch.status === "draft")
+                  }
+                >
+                  Return to Latest Draft
+                </button>
+              </div>
+            </div>
+          )}
           {activeNavigation === "dashboard" && (
             <Dashboard
               issues={issues}
@@ -191,7 +241,9 @@ export default function MainLayout() {
             <RelationalGraph
               onAddRelationship={() => setAddRelationshipOpen(true)}
               onAddFaction={() => setAddFactionOpen(true)}
-              onNavigateToMatrix={(characterId) => navigate("matrix", characterId, "character")}
+              onNavigateToMatrix={(entityId, entityType) =>
+                navigate("matrix", entityId, entityType)
+              }
               onSelectionChange={setDeepLink}
               onEditEntity={setEditTarget}
               onDeleteEntity={requestDeleteEntity}
@@ -225,7 +277,7 @@ export default function MainLayout() {
           onNavigate={handleSearchNavigate}
         />
       )}
-      {addCharacterOpen && (
+      {addCharacterOpen && !isReadOnly && (
         <AddCharacterModal
           onClose={() => setAddCharacterOpen(false)}
           onCreated={(characterId) => {
@@ -234,11 +286,12 @@ export default function MainLayout() {
           }}
         />
       )}
-      {addRelationshipOpen && (
+      {addRelationshipOpen && !isReadOnly && (
         <AddRelationshipModal onClose={() => setAddRelationshipOpen(false)} />
       )}
-      {addFactionOpen && <FactionModal onClose={() => setAddFactionOpen(false)} />}
+      {addFactionOpen && !isReadOnly && <FactionModal onClose={() => setAddFactionOpen(false)} />}
       {editTarget?.entityType === "character" &&
+        !isReadOnly &&
         activeProject.characters.some((item) => item.id === editTarget.entityId) && (
           <EditCharacterModal
             character={activeProject.characters.find((item) => item.id === editTarget.entityId)!}
@@ -246,13 +299,14 @@ export default function MainLayout() {
           />
         )}
       {editTarget?.entityType === "faction" &&
+        !isReadOnly &&
         activeProject.factions.some((item) => item.id === editTarget.entityId) && (
           <FactionModal
             faction={activeProject.factions.find((item) => item.id === editTarget.entityId)!}
             onClose={() => setEditTarget(null)}
           />
         )}
-      {pendingDeletion && (
+      {pendingDeletion && !isReadOnly && (
         <ConfirmDeleteModal
           title={`Delete ${pendingDeletion.link.entityType}?`}
           name={pendingDeletion.name}

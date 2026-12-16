@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useUniverse } from "../../context/UniverseContext";
+import type { WorkspaceMode } from "../../types/universe";
 import { Modal } from "../common/UI";
 
 export default function WorkspaceSettingsModal({ onClose }: { onClose: () => void }) {
   const { activeProject, projects, updateProjectSettings, deleteProject } = useUniverse();
   const [name, setName] = useState(activeProject.name);
-  const [patchVersion, setPatchVersion] = useState(activeProject.patchVersion);
-  const [powerCeiling, setPowerCeiling] = useState(String(activeProject.powerCeiling));
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>(activeProject.workspaceMode);
+  const [powerCeiling, setPowerCeiling] = useState(String(activeProject.defaultPowerCeiling));
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -14,7 +15,7 @@ export default function WorkspaceSettingsModal({ onClose }: { onClose: () => voi
   const save = () => {
     setError("");
     try {
-      updateProjectSettings({ name, patchVersion, powerCeiling: Number(powerCeiling) });
+      updateProjectSettings({ name, workspaceMode, powerCeiling: Number(powerCeiling) });
       onClose();
     } catch (saveError) {
       setError(
@@ -39,14 +40,22 @@ export default function WorkspaceSettingsModal({ onClose }: { onClose: () => voi
 
   return (
     <Modal title="Workspace settings" onClose={onClose}>
-      <p className="modal-intro">Update the name, version, or power rules for this universe.</p>
+      <p className="modal-intro">
+        Update the universe name, workspace mode, and default power rules.
+      </p>
       <label className="field-label">
         Universe / Project Name
         <input autoFocus value={name} onChange={(event) => setName(event.target.value)} />
       </label>
       <label className="field-label">
-        Patch or Story Arc Label
-        <input value={patchVersion} onChange={(event) => setPatchVersion(event.target.value)} />
+        Workspace Mode
+        <select
+          value={workspaceMode}
+          onChange={(event) => setWorkspaceMode(event.target.value as WorkspaceMode)}
+        >
+          <option value="gamedev">Game Dev Patch</option>
+          <option value="fiction">Fiction Universe</option>
+        </select>
       </label>
       <label className="field-label">
         Power Ceiling

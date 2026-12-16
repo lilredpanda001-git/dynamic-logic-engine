@@ -34,7 +34,7 @@ interface AuthContextValue {
   loginWithEmail: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   updateUserAccountProfile: (
-    profile: Pick<UserProfile, "displayName" | "role" | "avatarColor">,
+    profile: Pick<UserProfile, "displayName" | "role" | "avatarColor" | "photoDataUrl">,
   ) => Promise<void>;
 }
 
@@ -59,6 +59,10 @@ function profileFromValue(value: unknown, user: User): UserProfile {
     avatarColor: /^#[0-9a-f]{6}$/i.test(profile.avatarColor ?? "")
       ? profile.avatarColor!
       : "#6366F1",
+    photoDataUrl:
+      typeof profile.photoDataUrl === "string" && profile.photoDataUrl
+        ? profile.photoDataUrl
+        : null,
     email: user.email ?? profile.email ?? "",
   };
 }
@@ -118,13 +122,17 @@ export function AuthProvider({
         displayName: displayName.trim(),
         role,
         avatarColor: "#6366F1",
+        photoDataUrl: null,
         email: credential.user.email ?? email.trim(),
       };
       try {
         await updateProfile(credential.user, { displayName: profile.displayName });
         const sampleProject = { ...SAMPLE_UNIVERSE, updatedAt: Date.now() };
         await Promise.all([
-          set(ref(database, `users/${credential.user.uid}/profile`), profile),
+          set(ref(database, `users/${credential.user.uid}/profile`), {
+            ...profile,
+            photoDataUrl: profile.photoDataUrl ?? "",
+          }),
           set(
             ref(database, `users/${credential.user.uid}/projects/${sampleProject.id}`),
             sampleProject,
@@ -156,7 +164,7 @@ export function AuthProvider({
   }, [auth]);
 
   const updateUserAccountProfile = useCallback(
-    async (profile: Pick<UserProfile, "displayName" | "role" | "avatarColor">) => {
+    async (profile: Pick<UserProfile, "displayName" | "role" | "avatarColor" | "photoDataUrl">) => {
       if (!currentUser) throw new Error("You must be signed in to edit your profile.");
       const nextProfile: UserProfile = {
         ...profile,
@@ -164,7 +172,10 @@ export function AuthProvider({
         email: currentUser.email ?? userProfile?.email ?? "",
       };
       await updateProfile(currentUser, { displayName: nextProfile.displayName });
-      await update(ref(database, `users/${currentUser.uid}/profile`), nextProfile);
+      await update(ref(database, `users/${currentUser.uid}/profile`), {
+        ...nextProfile,
+        photoDataUrl: nextProfile.photoDataUrl ?? "",
+      });
       setUserProfile(nextProfile);
       setProfileError(null);
     },

@@ -13,6 +13,7 @@ export default function CreateUniverseModal({ onClose }: { onClose: () => void }
   const [error, setError] = useState("");
 
   const create = () => {
+    setError("");
     const ceiling = Number(powerCeiling);
     if (!name.trim()) {
       setError("Enter a name for your universe or project.");
@@ -26,14 +27,26 @@ export default function CreateUniverseModal({ onClose }: { onClose: () => void }
       setError("Power ceiling must be a positive number.");
       return;
     }
-    createNewProject({
-      name: name.trim(),
-      patchVersion: patchVersion.trim(),
-      workspaceMode,
-      powerCeiling: ceiling,
-      startWithSample,
-    });
-    onClose();
+    try {
+      createNewProject({
+        name: name.trim(),
+        patchVersion: patchVersion.trim(),
+        workspaceMode,
+        powerCeiling: ceiling,
+        startWithSample,
+      });
+      setName("");
+      setPatchVersion("Patch v1.0.0");
+      setWorkspaceMode("gamedev");
+      setPowerCeiling("8500");
+      setStartWithSample(false);
+      onClose();
+    } catch (createError) {
+      console.error("Unable to create the universe.", createError);
+      setError(
+        createError instanceof Error ? createError.message : "Unable to create the universe.",
+      );
+    }
   };
 
   return (
@@ -96,7 +109,7 @@ export default function CreateUniverseModal({ onClose }: { onClose: () => void }
         </button>
       </div>
       {error && (
-        <p className="auth-error" role="alert">
+        <p className="crud-error" role="alert">
           {error}
         </p>
       )}

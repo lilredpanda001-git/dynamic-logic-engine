@@ -11,6 +11,7 @@ import {
 import { onValue, ref, remove, set, update, type Database } from "firebase/database";
 import { EMPTY_UNIVERSE_TEMPLATE, SAMPLE_UNIVERSE } from "../data/sampleUniverse";
 import { calculatePowerRating, runDynamicLogicCheck } from "../utils/logicEngine";
+import { safeRandomUUID } from "../utils/id";
 import type {
   ActivityLogItem,
   Character,
@@ -102,7 +103,7 @@ function makeId(label: string): string {
     .trim()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  return `${slug || "entity"}-${crypto.randomUUID().slice(0, 8)}`;
+  return `${slug || "entity"}-${safeRandomUUID().slice(0, 8)}`;
 }
 
 function normalizeDraft(value: Partial<PatchDraft> | undefined, version: string): PatchDraft {
